@@ -138,14 +138,6 @@ class GradeTab(ctk.CTkFrame):
             # (MAHP, TENMH, SOTC, DIEM)
             self.tree_diem.insert("", tk.END, values=grade_row)
 
-    def _calculate_xep_loai(self, gpa):
-        if gpa >= 9.0: return "Xuất sắc"
-        if gpa >= 8.0: return "Giỏi"
-        if gpa >= 7.0: return "Khá"
-        if gpa >= 5.0: return "Trung bình"
-        if gpa >= 4.0: return "Yếu"
-        return "Kém"
-
     def _clear_diem_entries(self):
         if 'diem' in self.diem_entries:
             self.diem_entries['diem'].delete(0, 'end')
@@ -162,13 +154,14 @@ class GradeTab(ctk.CTkFrame):
             return
 
         try:
+            # 1. Kiểm tra tồn tại SV (DAL)
             student_info = self.db_manager.fetch_student_info(search_masv)
             if not student_info:
                 messagebox.showerror("Không tìm thấy", f"Không tìm thấy sinh viên có mã '{search_masv}'.")
                 self.handle_refresh_grades()
                 return
             
-            student_name = student_info[0] # (TEN,)
+            student_name = student_info[0]
 
             # Hiển thị các frame
             self.frame_tree_diem.grid()
@@ -176,28 +169,26 @@ class GradeTab(ctk.CTkFrame):
             
             self._populate_hp_combobox_diem()
             
+            # 2. Tải bảng điểm (DAL)
             _, grades = self.db_manager.fetch_grades_for_student(search_masv)
             self._populate_diem_treeview(grades)
             
-            gpa_data = self.db_manager.calculate_gpa_raw(search_masv)
-            gpa_str, xep_loai = "N/A", "Chưa có điểm"
-
-            if gpa_data and gpa_data[0] not in (None, "") and gpa_data[1] not in (None, ""):
-                total_weighted_score = float(gpa_data[0])
-                total_credits = int(gpa_data[1])
-                
-                if total_credits > 0:
-                    gpa = total_weighted_score / total_credits
-                    gpa_str = f"{gpa:.2f}"
-                    xep_loai = self._calculate_xep_loai(gpa)
-                else:
-                    gpa_str = "0.00"; xep_loai = "Chưa có tín chỉ"
-
+            # --- SỬA LỖI KIẾN TRÚC: GỌI LOGIC TÍNH TOÁN TỪ DAL ---
+            
+            # 3. Tính GPA cuối cùng (DAL)
+            current_gpa = self.db_manager.calculate_gpa(search_masv) 
+            
+            # 4. Lấy Xếp loại (DAL)
+            current_xep_loai = self.db_manager.get_xep_loai(current_gpa)
+            
+            gpa_str = f"{current_gpa:.2f}"
+            
+            # 5. Hiển thị kết quả
             self._clear_diem_entries() 
             self.diem_info_labels['masv'].configure(text=search_masv)
             self.diem_info_labels['ten'].configure(text=student_name)
             self.diem_info_labels['dtb'].configure(text=gpa_str)
-            self.diem_info_labels['xeploai'].configure(text=xep_loai)
+            self.diem_info_labels['xeploai'].configure(text=current_xep_loai)
             
         except Exception as e:
             messagebox.showerror("Lỗi Tìm Kiếm", f"Đã xảy ra lỗi khi tải bảng điểm: {e}")

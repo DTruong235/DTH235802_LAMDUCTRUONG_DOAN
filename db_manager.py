@@ -290,6 +290,34 @@ class DB_Manager:
         # _execute_query sẽ ném pyodbc.IntegrityError nếu thất bại
         self._execute_query(sql_insert, (mamh, mamh_truoc), fetch_mode="no_fetch_commit")
         return True # Trả về True nếu không có lỗi
+    
+    def update_prerequisite_transaction(self, old_mamh, old_mamh_truoc, new_mamh, new_mamh_truoc):
+        """
+        Sửa ràng buộc DKIEN bằng Giao dịch an toàn (Xóa cũ, Thêm mới).
+        """
+        if not self.conn or not self.cursor:
+            raise ConnectionError("Mất kết nối đến database.")
+
+        try:
+            # 1. Xóa ràng buộc cũ (KHÔNG commit)
+            sql_delete = "DELETE FROM DKIEN WHERE MAMH = ? AND MAMH_TRUOC = ?"
+            params_delete = (old_mamh, old_mamh_truoc)
+            self.cursor.execute(sql_delete, params_delete)
+
+            # 2. Thêm ràng buộc mới (KHÔNG commit)
+            sql_insert = "INSERT INTO DKIEN (MAMH, MAMH_TRUOC) VALUES (?, ?)"
+            params_insert = (new_mamh, new_mamh_truoc)
+            self.cursor.execute(sql_insert, params_insert)
+
+            # 3. Nếu cả 2 thành công, commit giao dịch
+            self.conn.commit()
+            return True
+
+        except (pyodbc.IntegrityError, pyodbc.Error) as e:
+            # 4. Nếu có lỗi (ví dụ: ràng buộc mới bị trùng), hoàn tác lại
+            if self.conn:
+                self.conn.rollback()
+            raise e # Ném lỗi lên GUI (lớp GUI sẽ bắt lỗi này)
 
     def delete_prerequisite(self, mamh, mamh_truoc):
         """Xóa một ràng buộc môn tiên quyết."""
@@ -362,17 +390,41 @@ class DB_Manager:
         """
         return self._execute_query(sql, (masv,), fetch_mode="all")
 
-    def calculate_gpa_raw(self, masv):
-        """Tính tổng điểm * tín chỉ VÀ tổng tín chỉ."""
+    def calculate_gpa(self, masv, passing_grade=5.0):
+        """Tính GPA cuối cùng (hệ 10) của sinh viên."""
         sql = """
-            SELECT SUM(K.DIEM * M.SOTINCHI), SUM(M.SOTINCHI)
+            SELECT 
+                SUM(K.DIEM * M.SOTINCHI) AS TongDiemTC,
+                SUM(M.SOTINCHI) AS TongTinChi
             FROM KETQUA K
             JOIN HOCPHAN H ON K.MAHP = H.MAHP
             JOIN MHOC M ON H.MAMH = M.MAMH
-            WHERE K.MASV = ? AND K.DIEM IS NOT NULL
-        """
-        # Trả về (SUM, SUM) hoặc (None, None)
-        return self._execute_query(sql, (masv,), fetch_mode="one")
+            WHERE K.MASV = ? AND K.DIEM >= ? 
+        """ 
+        params = (masv, passing_grade)
+       
+        result = self._execute_query(sql, params, fetch_mode="one") 
+        
+        # Xử lý logic tính toán ngay tại DAL
+        if result and result[0] is not None and result[1] is not None:
+            try:
+                total_weighted_score = float(result[0])
+                total_credits = int(result[1])
+                if total_credits > 0:
+                    gpa = total_weighted_score / total_credits
+                    return round(gpa, 2) # Trả về GPA cuối cùng
+            except (ValueError, TypeError):
+                return 0.0 # Lỗi_trả về 0
+        return 0.0 # Trả về 0 nếu chưa có điểm
+    
+    def get_xep_loai(self, gpa):
+        """Logic nghiệp vụ: Trả về Xếp loại từ GPA."""
+        if gpa >= 9.0: return "Xuất sắc"
+        if gpa >= 8.0: return "Giỏi"
+        if gpa >= 7.0: return "Khá"
+        if gpa >= 5.0: return "Trung bình"
+        if gpa > 0.0: return "Yếu" 
+        return "Chưa có"
 
     def add_or_update_grade(self, masv, mahp, diem):
         """Dùng MERGE để INSERT hoặc UPDATE điểm."""

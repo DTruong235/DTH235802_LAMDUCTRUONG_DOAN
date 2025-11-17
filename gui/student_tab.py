@@ -195,9 +195,9 @@ class StudentTab(ctk.CTkFrame):
 
         email = None
         if email_raw:
-            email_regex = r'^[a-zA-Z0-9._%+-]+@gmail\.com$'
+            email_regex = r'^[a-zA-Z0-9._%+-]+@edu\.vn$'
             if not re.match(email_regex, email_raw):
-                messagebox.showwarning("Lỗi Dữ Liệu", "Định dạng Email không hợp lệ. (Yêu cầu: gmail.com)")
+                messagebox.showwarning("Lỗi Dữ Liệu", "Định dạng Email không hợp lệ. (Yêu cầu: edu.vn)")
                 return None
             email = email_raw
 

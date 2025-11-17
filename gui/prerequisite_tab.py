@@ -243,8 +243,7 @@ class PrerequisiteTab(ctk.CTkFrame):
     def handle_update_prerequisite(self):
         """
         Sửa một ràng buộc. 
-        Thực hiện bằng cách: Xóa ràng buộc CŨ (từ Treeview) 
-        và Thêm ràng buộc MỚI (từ ComboBox).
+        Thực hiện bằng cách gọi Transaction Xóa cũ + Thêm mới từ DAL.
         """
         
         # 1. Lấy ràng buộc CŨ từ Treeview (dòng đang chọn)
@@ -264,7 +263,7 @@ class PrerequisiteTab(ctk.CTkFrame):
         # 2. Lấy ràng buộc MỚI từ ComboBox (đã bị người dùng thay đổi)
         new_mamh, new_mamh_truoc = self._get_and_validate_dkien_data()
         
-        if new_mamh is None: # Validation (ví dụ: để trống) đã thất bại
+        if new_mamh is None: 
             return
 
         # 3. Kiểm tra xem có thay đổi không
@@ -280,27 +279,29 @@ class PrerequisiteTab(ctk.CTkFrame):
                                    f"Thao tác này sẽ Xóa cái cũ và Thêm cái mới."):
             return
 
-        # 5. Thực hiện Xóa CŨ và Thêm MỚI
+        # --- PHẦN SỬA: GỌI HÀM TRANSACTION MỚI (đã thêm vào db_manager.py) ---
         try:
-            # Xóa cái cũ trước
-            self.db_manager.delete_prerequisite(old_mamh, old_mamh_truoc)
+            # Gọi hàm Giao dịch mới trong db_manager
+            self.db_manager.update_prerequisite_transaction(
+                old_mamh, old_mamh_truoc, 
+                new_mamh, new_mamh_truoc
+            )
             
-            # Thêm cái mới
-            try:
-                self.db_manager.add_prerequisite(new_mamh, new_mamh_truoc)
-            except Exception as add_e:
-                # Lỗi khi thêm: Cố gắng khôi phục (thêm lại cái cũ)
-                messagebox.showerror("Lỗi khi Thêm Mới", f"Đã xóa ràng buộc cũ, nhưng không thể thêm ràng buộc mới:\n{add_e}\n\nVui lòng thêm lại thủ công.")
-                self.load_all_data()
-                return
-
             messagebox.showinfo("Thành công", "Đã cập nhật ràng buộc thành công.")
             self.load_all_data()
 
+        except pyodbc.IntegrityError as e:
+             error_message = str(e)
+             if "PRIMARY KEY" in error_message or "UNIQUE constraint" in error_message:
+                 messagebox.showwarning("Lỗi Dữ Liệu", f"Ràng buộc MỚI ( {new_mamh_truoc} -> {new_mamh} ) đã tồn tại.")
+             elif "FOREIGN KEY" in error_message:
+                 messagebox.showwarning("Lỗi Ràng Buộc", "Mã môn học không tồn tại (Lỗi này thường không xảy ra vì dùng ComboBox).")
+             else:
+                 messagebox.showwarning("Lỗi Toàn Vẹn", f"Vui lòng kiểm tra dữ liệu.\nChi tiết lỗi: {error_message}")
         except Exception as e:
             messagebox.showerror("Lỗi Sửa", f"Có lỗi xảy ra trong quá trình sửa:\n{e}")
             self.load_all_data()
-
+            
     def handle_delete_prerequisite(self):
         # Lấy dữ liệu từ ComboBox (đã được điền bằng cách click vào Treeview)
         mamh, mamh_truoc = self._get_and_validate_dkien_data()
